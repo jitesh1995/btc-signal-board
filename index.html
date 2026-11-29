@@ -117,10 +117,10 @@ td.b { color: var(--buy); font-weight: 700 } td.e { color: var(--exit); font-wei
     <div class="calllevels" id="calllevels"></div>
   </div>
   <section class="score">
-    <h2>Fresh test: v1 vs v2 <span class="prog" id="h2hprog"></span></h2>
+    <h2>Fresh test: v1 vs v2 vs v3 <span class="prog" id="h2hprog"></span></h2>
     <div class="acc" id="h2h"><p>Loading candles…</p></div>
     <div class="logwrap tall"><table>
-      <thead><tr><th>15-min candle (your time)</th><th>v1 said</th><th>v2 said</th><th>Next 15 min</th><th>Next 1 hour</th></tr></thead>
+      <thead><tr><th>15-min candle (your time)</th><th>v1 said</th><th>v2 said</th><th>v3 said</th><th>Next 15 min</th><th>Next 1 hour</th></tr></thead>
       <tbody id="h2hrows"></tbody>
     </table></div>
   </section>
@@ -167,6 +167,7 @@ td.b { color: var(--buy); font-weight: 700 } td.e { color: var(--exit); font-wei
       <p><b>Pullback.</b> In an uptrend (1-hour trend UP and 9 EMA above 21 EMA), BUY when a candle dips to the 21 EMA and closes green above it. EXIT when price closes more than ½ ATR below the 21 EMA. Fires more often than the others, so expect more false signals.</p>
       <p><b>Breakout.</b> BUY when a candle closes above the highest high of the previous 6 hours on 1.5× average volume.</p>
       <p><b>v2 (the big call).</b> Same as v1, but it says DON'T ENTER when price is within 0.5 ATR of the 21 EMA or RSI is under 58 in the call's direction. A test on Nov 26–29 found those were the choppy spots where v1 was wrong most often.</p>
+      <p><b>v3 and v3 flipped.</b> Test versions that must call UP or DOWN on every candle. v3 follows the majority of three votes (1-hour trend, 9 EMA vs 21 EMA, RSI above or below 50); v3 flipped bets the opposite. On Nov 26–29, v3 was right only 44% of the time, so the fresh test checks whether betting against it really works.</p>
       <p><b>v1 (original).</b> UP when the 1-hour trend is up, the 9 EMA is above the 21 EMA and RSI is between 50 and 75 without price stretched more than 2 ATR above the 21 EMA. DOWN is the mirror image. Anything else is DON'T ENTER, with the reason shown. It's recalculated live; changes on closed candles go in the log.</p>
       <p><b>Live vs confirmed.</b> The big pill is live: it's recalculated every few seconds on the candle that's still forming, so it can flip back before the close. "last close" is the confirmed signal from the last finished candle. Only confirmed signals go in the log and beep.</p>
       <p><b>Stop and target.</b> Stop = entry − 2 × ATR(14); target = entry + 2 × that distance.</p>
@@ -330,7 +331,8 @@ function headToHead(m15, h1, start) {
     if (hh.length < 25 || m15[i - 1].t !== c.t - 900000) continue;
     var w = m15.slice(Math.max(0, i - 60), i), hw = hh.slice(-60), base = m15[i - 1].c;
     var m4 = m15[i + 3] && m15[i + 3].t === c.t + 2700000 ? (m15[i + 3].c / base - 1) * 100 : null;
-    rows.push({ t: c.t, v1: analyze(w, hw).call, v2: analyzeV2(w, hw).call, m1: (c.c / base - 1) * 100, m4: m4 });
+    var a1 = analyze(w, hw), v3 = a1.score > 0 ? "UP" : "DOWN";
+    rows.push({ t: c.t, v1: a1.call, v2: analyzeV2(w, hw).call, v3: v3, v3f: v3 === "UP" ? "DOWN" : "UP", m1: (c.c / base - 1) * 100, m4: m4 });
   }
   return rows;
 }
@@ -537,14 +539,15 @@ function nextCheck(now) { return Math.floor(now / 900000) * 900000 + 900000 + 20
       return v.length ? Math.round(ok / v.length * 100) + "%<small style='font-size:.7em;font-weight:400'> " + ok + "/" + v.length + "</small>" : "—"; };
     var st = function (v, t) { return '<div class="stat"><b>' + v + '</b><span>' + t + '</span></div>'; };
     el("h2hprog").textContent = rows.length + " fresh candles";
-    el("h2h").innerHTML = st(sc("v1", "m1"), "v1 · next 15 min") + st(sc("v1", "m4"), "v1 · next 1 hour") + st(sc("v2", "m1"), "v2 · next 15 min") + st(sc("v2", "m4"), "v2 · next 1 hour") +
-      "<p>Both versions are scored only on candles from Nov 29, 12:00 PM Central onward, after v2 was designed, so neither has seen this data. v2 = v1 plus a chop filter (no call when price is within 0.5 ATR of the 21 EMA or RSI momentum is weak). Shows % right, then right/calls. Around 50% is a coin flip; 55%+ over 100+ calls would be meaningful.</p>";
+    el("h2h").innerHTML = st(sc("v1", "m1"), "v1 · next 15 min") + st(sc("v1", "m4"), "v1 · next 1 hour") + st(sc("v2", "m1"), "v2 · next 15 min") + st(sc("v2", "m4"), "v2 · next 1 hour") + st(sc("v3", "m1"), "v3 · next 15 min") + st(sc("v3", "m4"), "v3 · next 1 hour") +
+      st(sc("v3f", "m1"), "v3 flipped · next 15 min") + st(sc("v3f", "m4"), "v3 flipped · next 1 hour") +
+      "<p>All versions are scored only on candles from Nov 29, 12:00 PM Central onward, after they were designed, so none has seen this data. v2 = v1 plus a chop filter (no call when price is within 0.5 ATR of the 21 EMA or RSI momentum is weak). v3 never says DON'T ENTER: it calls UP or DOWN on every candle by majority vote of the 1-hour trend, 9/21 EMA and RSI. v3 flipped always says the opposite of v3, to test whether short moves tend to reverse. Shows % right, then right/calls. Around 50% is a coin flip; 55%+ over 100+ calls would be meaningful.</p>";
     var cls = function (c) { return c === "UP" ? "b" : c === "DOWN" ? "e" : ""; }, nm = function (c) { return c === "WAIT" ? "DON'T ENTER" : c; };
     var mv = function (m) { return m == null ? "<td>pending</td>" : "<td class='" + (m > 0 ? "b" : "e") + "'>" + (m > 0 ? "▲ +" : "▼ ") + m.toFixed(2) + "%</td>"; };
     el("h2hrows").innerHTML = rows.length ? rows.slice().reverse().map(function (r) {
       return "<tr><td>" + esc(new Date(r.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })) + "</td><td class='" + cls(r.v1) + "'>" + nm(r.v1) +
-        "</td><td class='" + cls(r.v2) + "'>" + nm(r.v2) + "</td>" + mv(r.m1) + mv(r.m4) + "</tr>";
-    }).join("") : '<tr><td colspan="5" style="text-align:left;color:var(--muted)">The first fresh candle (12:00 PM Central) appears here once it closes.</td></tr>';
+        "</td><td class='" + cls(r.v2) + "'>" + nm(r.v2) + "</td><td class='" + cls(r.v3) + "'>" + r.v3 + "</td>" + mv(r.m1) + mv(r.m4) + "</tr>";
+    }).join("") : '<tr><td colspan="6" style="text-align:left;color:var(--muted)">The first fresh candle (12:00 PM Central) appears here once it closes.</td></tr>';
   }
   var last15 = [], lastH1 = [], trackStart;
   try { trackStart = +localStorage.getItem("sigboard.trackStart"); } catch (e) {}
