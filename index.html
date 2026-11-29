@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Live Bitcoin 15-minute signal board with an honest accuracy scorecard. A study project, not financial advice.">
+<title>15m Signal Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a trader's board — header strip with the candle clock, three coin columns, then the signal log. */
+:root {
+  --bg: #eef1f4; --panel: #ffffff; --ink: #121a24; --muted: #5d6b7a; --line: #d8dee5;
+  --accent: #c76a12; --buy: #127a4a; --buy-bg: #dff3e8; --exit: #b4232c; --exit-bg: #fbe3e4; --idle-bg: #edf0f3;
+  --spark: #1f4f7a; --spark2: #c76a12;
+  --display: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0d141c; --panel: #141e29; --ink: #e6edf3; --muted: #8b9bab; --line: #243241;
+  --accent: #f0a04b; --buy: #4fd394; --buy-bg: #12352a; --exit: #ff7d84; --exit-bg: #3c1b20; --idle-bg: #1b2734;
+  --spark: #7fb3e6; --spark2: #f0a04b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0d141c; --panel: #141e29; --ink: #e6edf3; --muted: #8b9bab; --line: #243241;
+  --accent: #f0a04b; --buy: #4fd394; --buy-bg: #12352a; --exit: #ff7d84; --exit-bg: #3c1b20; --idle-bg: #1b2734;
+  --spark: #7fb3e6; --spark2: #f0a04b; color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font-family: var(--display); font-size: 15px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px }
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 18px }
+header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px }
+h1 { font-size: 1.7rem; margin: 0; letter-spacing: -0.01em; text-wrap: balance }
+h1 span { color: var(--accent) }
+.sub { color: var(--muted); margin: 2px 0 0; font-size: .92rem }
+.clock { display: flex; flex-wrap: wrap; gap: 10px; align-items: center }
+.clockbox { font-family: var(--mono); font-variant-numeric: tabular-nums; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 12px; font-size: .9rem }
+.clockbox b { color: var(--accent); font-weight: 600 }
+button { font: 600 .9rem var(--display); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 14px; cursor: pointer }
+button:hover { border-color: var(--accent) }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent) }
+.notice { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 12px 14px }
+.notice[hidden] { display: none }
+.call { background: var(--panel); border: 1px solid var(--line); border-left: 8px solid var(--muted); border-radius: 12px; padding: 16px 18px; display: grid; gap: 6px }
+.call.up { border-left-color: var(--buy); background: var(--buy-bg) } .call.down { border-left-color: var(--exit); background: var(--exit-bg) }
+.calltop { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .85rem; color: var(--muted) }
+.callconf { font-family: var(--mono) }
+.callword { font-size: clamp(2.2rem, 7vw, 3.6rem); font-weight: 700; line-height: 1; letter-spacing: -0.01em }
+.call.up .callword { color: var(--buy) } .call.down .callword { color: var(--exit) } .call.wait .callword { color: var(--muted) }
+.callwhy { font-size: 1rem; max-width: 70ch } .calllevels { font-family: var(--mono); font-size: .9rem; font-variant-numeric: tabular-nums }
+.nowbar { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 1rem }
+.nowbar b { margin-right: 4px } .nowbar .b { color: var(--buy); font-weight: 700 } .nowbar .e { color: var(--exit); font-weight: 700 }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px }
+.grid svg.spark { height: 130px }
+.coin { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; min-width: 0 }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap }
+.sym { font-weight: 700; font-size: 1.15rem; letter-spacing: .02em }
+.px { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 1.35rem; font-weight: 600 }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; font-family: var(--mono); font-size: .78rem; font-variant-numeric: tabular-nums }
+.chip { padding: 2px 8px; border-radius: 999px; background: var(--idle-bg); color: var(--muted) }
+.chip.up { background: var(--buy-bg); color: var(--buy) } .chip.down { background: var(--exit-bg); color: var(--exit) }
+svg.spark { width: 100%; height: 70px; display: block }
+.rows { display: grid; gap: 6px }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 7px 9px; border-radius: 7px; background: var(--idle-bg) }
+.row.buy { background: var(--buy-bg) } .row.exit { background: var(--exit-bg) }
+.rname { font-weight: 600; font-size: .9rem } .conf { font-family: var(--mono); font-size: .72rem; color: var(--muted); font-weight: 400; margin-left: 6px }
+.pill.live { border-style: dashed } .rwhy { grid-column: 1 / -1; font-size: .78rem; color: var(--muted); font-family: var(--mono) }
+.pill { font: 700 .75rem var(--mono); letter-spacing: .06em; padding: 3px 9px; border-radius: 999px; color: var(--muted); border: 1px solid var(--line) }
+.row.buy .pill { background: var(--buy); color: var(--panel); border-color: var(--buy) }
+.row.exit .pill { background: var(--exit); color: var(--panel); border-color: var(--exit) }
+.err { color: var(--exit); font-size: .88rem }
+.foot { font-size: .8rem; color: var(--muted); font-family: var(--mono) }
+section h2 { font-size: 1.05rem; margin: 0 0 8px }
+.logwrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px }
+table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: .8rem; font-variant-numeric: tabular-nums }
+th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap }
+th:nth-child(-n+3), td:nth-child(-n+3) { text-align: left } th { color: var(--muted); font-weight: 600 }
+td.b { color: var(--buy); font-weight: 700 } td.e { color: var(--exit); font-weight: 700 }
+.acc { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: baseline }
+.acc p { margin: 0; color: var(--muted); font-size: .9rem; flex-basis: 100% }
+.stat { display: grid } .stat b { font: 600 1.5rem var(--mono); font-variant-numeric: tabular-nums } .stat span { font-size: .78rem; color: var(--muted) }
+.score { display: grid; gap: 8px } .score h2 { margin: 0 } .prog { font: 500 .85rem var(--mono); color: var(--muted); margin-left: 8px }
+.logwrap.tall { max-height: 380px; overflow-y: auto }
+.how { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 18px; font-size: .88rem; color: var(--muted) }
+.how b { color: var(--ink) }
+.how p { margin: 0 }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>15m Signal <span>Board</span></h1>
+      <p class="sub">Bitcoin only — live signals on the forming 15-minute candle, confirmed at each close. Signals only; no trades are placed.</p>
+    </div>
+    <div class="clock">
+      <div class="clockbox">candle closes in <b id="countdown">--:--</b></div>
+      <div class="clockbox">updated <b id="lastcheck">—</b></div>
+      <label class="clockbox" for="speed">every
+        <select id="speed" style="font:inherit;background:transparent;color:inherit;border:0">
+          <option value="2000" selected>2 s</option><option value="5000">5 s</option><option value="15000">15 s</option><option value="60000">1 min</option>
+        </select></label>
+      <button id="live" type="button" aria-pressed="true">Live on</button>
+      <button id="sound" type="button" aria-pressed="false">Sound off</button>
+    </div>
+  </header>
+
+  <div id="notice" class="notice" hidden></div>
+  <div id="call" class="call wait" aria-live="polite">
+    <div class="calltop"><span class="calllabel">BTC right now</span><span class="callconf" id="callconf"></span></div>
+    <div class="callword" id="callword">…</div>
+    <div class="callwhy" id="callwhy">Reading the latest candles…</div>
+    <div class="calllevels" id="calllevels"></div>
+  </div>
+  <section class="score">
+    <h2>100-candle scorecard <span class="prog" id="prog"></span></h2>
+    <div class="acc" id="score"><p>Loading candles…</p></div>
+    <div class="logwrap tall"><table>
+      <thead><tr><th>15-min candle (your time)</th><th>Board said at open</th><th>What BTC did</th><th>Right?</th></tr></thead>
+      <tbody id="pc"></tbody>
+    </table></div>
+  </section>
+  <div id="now" class="nowbar" aria-live="polite"><b>Signals now:</b> <span id="nowtxt">waiting for the first read…</span></div>
+
+  <div class="grid" id="coins"></div>
+
+  <section>
+    <h2>Accuracy so far</h2>
+    <div class="acc" id="acc"><p>No UP/DOWN calls graded yet. Each call is graded WIN (target hit first), LOSS (stop hit first) or EXPIRED after 4 hours, plus whether price moved the right way within 1 hour.</p></div>
+  </section>
+
+  <section>
+    <h2>Call history <button id="restart" type="button" style="font-size:.78rem;padding:4px 10px;margin-left:8px">Restart tracking</button></h2>
+    <div class="logwrap"><table>
+      <thead><tr><th>Candle (your time)</th><th>Call</th><th>Price</th><th>Stop</th><th>Target</th><th>Result</th><th>After 1 h</th></tr></thead>
+      <tbody id="hist"><tr><td colspan="7" style="text-align:left;color:var(--muted)">Waiting for candles…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Signal log</h2>
+    <div class="logwrap"><table>
+      <thead><tr><th>Candle (your time)</th><th>Coin</th><th>Strategy</th><th>Signal</th><th>Price</th><th>Stop</th><th>Target</th><th>Result</th></tr></thead>
+      <tbody id="log"><tr><td colspan="8" style="text-align:left;color:var(--muted)">No signals yet. BUY and EXIT signals appear here and stay in this browser.</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>How the signals work</h2>
+    <div class="how">
+      <p><b>Trend (1-hour).</b> UP when the last closed 1-hour candle is above its 21-hour EMA and that EMA is rising. Most BUY signals need an UP trend.</p>
+      <p><b>EMA cross.</b> BUY when the 9 EMA crosses above the 21 EMA on the 15-minute chart in an uptrend. EXIT when it crosses back below.</p>
+      <p><b>RSI dip.</b> BUY when 15-minute RSI(14) drops under 30 in an uptrend. EXIT on the candle where RSI climbs back above 55.</p>
+      <p><b>Bias.</b> Not a trade signal: BULLISH when at least two of trend UP, 9 EMA above 21 EMA and RSI above 50 agree, BEARISH when two point down, otherwise MIXED.</p>
+      <p><b>Pullback.</b> In an uptrend (1-hour trend UP and 9 EMA above 21 EMA), BUY when a candle dips to the 21 EMA and closes green above it. EXIT when price closes more than ½ ATR below the 21 EMA. Fires more often than the others, so expect more false signals.</p>
+      <p><b>Breakout.</b> BUY when a candle closes above the highest high of the previous 6 hours on 1.5× average volume.</p>
+      <p><b>The big call.</b> UP when the 1-hour trend is up, the 9 EMA is above the 21 EMA and RSI is between 50 and 75 without price stretched more than 2 ATR above the 21 EMA. DOWN is the mirror image. Anything else is DON'T ENTER, with the reason shown. It's recalculated live; changes on closed candles go in the log.</p>
+      <p><b>Live vs confirmed.</b> The big pill is live: it's recalculated every few seconds on the candle that's still forming, so it can flip back before the close. "last close" is the confirmed signal from the last finished candle. Only confirmed signals go in the log and beep.</p>
+      <p><b>Stop and target.</b> Stop = entry − 2 × ATR(14); target = entry + 2 × that distance.</p>
+      <p><b>Honest note.</b> These are simplified versions of the bot's rules, sized to short candle windows. It's a study project: no money involved, and none of this is financial advice.</p>
+    </div>
+  </section>
+
+  <p class="foot">Data: <span id="srcname">Coinbase</span> public market data (backups: Binance, Kraken) · prices in USD · live signals use the candle still forming; the log uses closed candles only · keep this tab open for live updates.</p>
+</div>
+
+<script id="core">
+// ---------- pure logic (no DOM) ----------
+var COINS = [{ sym: "BTC", inst: "BTC_USD" }];
+function parsePayload(p) {
+  var obj = p;
+  if (typeof p === "string") { var i = p.indexOf("{"); obj = JSON.parse(p.slice(i)); }
+  if (obj && !Array.isArray(obj) && obj.data) obj = obj.data;
+  if (!Array.isArray(obj)) throw new Error("unexpected data shape");
+  return obj.map(function (c) { return { t: Date.parse(c.timestamp), o: +c.open, h: +c.high, l: +c.low, c: +c.close, v: +c.volume }; })
+    .filter(function (c) { return isFinite(c.t) && isFinite(c.c); })
+    .sort(function (a, b) { return a.t - b.t; });
+}
+function closedOnly(candles, minutes, now) { return candles.filter(function (c) { return c.t + minutes * 60000 <= now; }); }
+function ema(vals, n) { var k = 2 / (n + 1), out = [], e = vals[0]; for (var i = 0; i < vals.length; i++) { e = i ? vals[i] * k + e * (1 - k) : vals[0]; out.push(e); } return out; }
+function rsi(vals, n) {
+  var up = 0, dn = 0, out = [NaN];
+  for (var i = 1; i < vals.length; i++) {
+    var d = vals[i] - vals[i - 1], u = Math.max(d, 0), w = Math.max(-d, 0);
+    if (i <= n) { up += u / n; dn += w / n; out.push(i < n ? NaN : (dn === 0 ? 100 : 100 - 100 / (1 + up / dn))); continue; }
+    up = (up * (n - 1) + u) / n; dn = (dn * (n - 1) + w) / n; out.push(dn === 0 ? 100 : 100 - 100 / (1 + up / dn));
+  }
+  return out;
+}
+function atr(cs, n) {
+  var out = [], a = 0;
+  for (var i = 0; i < cs.length; i++) {
+    var tr = i ? Math.max(cs[i].h - cs[i].l, Math.abs(cs[i].h - cs[i - 1].c), Math.abs(cs[i].l - cs[i - 1].c)) : cs[i].h - cs[i].l;
+    a = i === 0 ? tr : (i < n ? (a * i + tr) / (i + 1) : (a * (n - 1) + tr) / n); out.push(a);
+  }
+  return out;
+}
+function analyze(m15, h1) {
+  var C = m15.map(function (c) { return c.c; }), H1 = h1.map(function (c) { return c.c; });
+  var L = C.length - 1, px = C[L];
+  var e21h = ema(H1, 21), hl = H1.length - 1;
+  var trendUp = H1[hl] > e21h[hl] && e21h[hl] > e21h[Math.max(0, hl - 3)];
+  var e9 = ema(C, 9), e21 = ema(C, 21), r = rsi(C, 14), a = atr(m15, 14)[L];
+  var stop = px - 2 * a, target = px + 4 * a;
+  var cross = e9[L] > e21[L] && e9[L - 1] <= e21[L - 1], crossDn = e9[L] < e21[L] && e9[L - 1] >= e21[L - 1];
+  var prev = m15.slice(Math.max(0, L - 24), L), hh = Math.max.apply(null, prev.map(function (c) { return c.h; }));
+  var avgV = prev.reduce(function (s, c) { return s + c.v; }, 0) / prev.length;
+  var bo = px > hh && m15[L].v > 1.5 * avgV;
+  var dayAgo = h1.length > 24 ? H1[hl - 24] : H1[0];
+  var sig = [];
+  sig.push({ name: "EMA cross", state: cross && trendUp ? "BUY" : (crossDn ? "EXIT" : "—"),
+    why: "9 EMA " + fmt(e9[L]) + (e9[L] > e21[L] ? " above " : " below ") + "21 EMA " + fmt(e21[L]) + (cross && !trendUp ? " · cross ignored: trend down" : "") });
+  var rsiUp = r[L] > 55 && r[L - 1] <= 55;
+  sig.push({ name: "RSI dip", state: r[L] < 30 && trendUp ? "BUY" : (rsiUp ? "EXIT" : "—"),
+    why: "RSI " + r[L].toFixed(1) + (r[L] < 30 ? " oversold" : rsiUp ? " just recovered above 55 (exit dip trades)" : " · BUY under 30") + (r[L] < 30 && !trendUp ? " · ignored: trend down" : "") });
+  sig.push({ name: "Breakout", state: bo ? "BUY" : "—",
+    why: "6h high " + fmt(hh) + " · volume " + (m15[L].v / avgV).toFixed(1) + "× avg" });
+  var cur = m15[L], band = 0.5 * a;
+  var touched = cur.l <= e21[L] + 0.1 * a, bounced = cur.c > e21[L] && cur.c > cur.o;
+  var pbBuy = trendUp && e9[L] > e21[L] && touched && bounced;
+  var pbFail = C[L] < e21[L] - band && C[L - 1] >= e21[L - 1] - band;
+  sig.push({ name: "Pullback", state: pbBuy ? "BUY" : (pbFail ? "EXIT" : "—"),
+    why: pbBuy ? "dipped to the 21 EMA " + fmt(e21[L]) + " and closed green above it" :
+         pbFail ? "closed below the 21 EMA by more than ½ ATR (pullback failed)" :
+         "BUY when price dips to the 21 EMA " + fmt(e21[L]) + " (now " + ((C[L] / e21[L] - 1) * 100).toFixed(2) + "% away) and bounces" + (!trendUp ? " · trend down" : "") });
+  sig.forEach(function (s) { if (s.state === "BUY") { s.stop = stop; s.target = target; } });
+  var trendDown = H1[hl] < e21h[hl] && e21h[hl] < e21h[Math.max(0, hl - 3)];
+  var stretch = (px - e21[L]) / a, rr = r[L], call, reason;
+  if (trendUp && e9[L] > e21[L] && rr > 50) {
+    if (rr > 75 || stretch > 2) { call = "WAIT"; reason = "Uptrend, but price is stretched " + stretch.toFixed(1) + " ATR above the 21 EMA" + (rr > 75 ? " and RSI " + rr.toFixed(0) + " is overbought" : "") + ". Wait for a dip toward " + fmt(e21[L]) + "."; }
+    else { call = "UP"; reason = "1-hour trend up, 9 EMA above 21 EMA, RSI " + rr.toFixed(0) + " with room to run, price " + stretch.toFixed(1) + " ATR from the 21 EMA."; }
+  } else if (trendDown && e9[L] < e21[L] && rr < 50) {
+    if (rr < 25 || stretch < -2) { call = "WAIT"; reason = "Downtrend, but price is stretched " + (-stretch).toFixed(1) + " ATR below the 21 EMA" + (rr < 25 ? " and RSI " + rr.toFixed(0) + " is oversold" : "") + ". Wait for a bounce toward " + fmt(e21[L]) + "."; }
+    else { call = "DOWN"; reason = "1-hour trend down, 9 EMA below 21 EMA, RSI " + rr.toFixed(0) + " with room to fall, price " + (-stretch).toFixed(1) + " ATR from the 21 EMA."; }
+  } else {
+    call = "WAIT";
+    var bits = [];
+    bits.push("1-hour trend " + (trendUp ? "up" : trendDown ? "down" : "flat/unclear"));
+    bits.push("9 EMA " + (e9[L] > e21[L] ? "above" : "below") + " 21 EMA");
+    bits.push("RSI " + rr.toFixed(0));
+    reason = "Signals disagree: " + bits.join(", ") + ". No clean direction.";
+  }
+  var cstop = call === "DOWN" ? px + 2 * a : px - 2 * a, ctarget = call === "DOWN" ? px - 4 * a : px + 4 * a;
+  var score = (trendUp ? 1 : -1) + (e9[L] > e21[L] ? 1 : -1) + (r[L] > 50 ? 1 : -1);
+  var bias = score >= 2 ? "BULLISH" : score <= -2 ? "BEARISH" : "MIXED";
+  return { px: px, candleT: m15[L].t, trendUp: trendUp, bias: bias, score: score, call: call, reason: reason, cstop: cstop, ctarget: ctarget, rsi: r[L], atrPct: a / px * 100, chg24: (px / dayAgo - 1) * 100,
+    stop: stop, target: target, signals: sig, closes: C.slice(-48), e9: e9.slice(-48), e21: e21.slice(-48) };
+}
+// Grade a logged UP/DOWN call against the candles that came after it.
+// Entry = close of the signal candle. Stop checked before target inside a candle (worst case). Expires after 16 candles (4 h).
+function grade(rec, m15) {
+  if (rec.state !== "UP" && rec.state !== "DOWN") return null;
+  var after = m15.filter(function (c) { return c.t > rec.t; }), up = rec.state === "UP", res = null;
+  var dir1h = after.length >= 4 ? (up ? after[3].c > rec.px : after[3].c < rec.px) : null;
+  for (var i = 0; i < after.length && i < 16; i++) {
+    var c = after[i];
+    if (up ? c.l <= rec.stop : c.h >= rec.stop) { res = "LOSS"; break; }
+    if (up ? c.h >= rec.target : c.l <= rec.target) { res = "WIN"; break; }
+  }
+  var last = after[Math.min(after.length, 16) - 1];
+  if (!res && after.length >= 16) res = "EXPIRED";
+  var pnl = last ? (up ? last.c / rec.px - 1 : rec.px / last.c - 1) * 100 : null;
+  if (res === "WIN") pnl = Math.abs(rec.target / rec.px - 1) * 100;
+  if (res === "LOSS") pnl = -Math.abs(rec.stop / rec.px - 1) * 100;
+  return { res: res || "OPEN", dir1h: dir1h, pnl: pnl, n: Math.min(after.length, 16) };
+}
+// Rebuild the confirmed call for every closed 15m candle since start, keep only the changes, grade UP/DOWN ones.
+function replay(m15, h1, start) {
+  var rows = [], prev = null;
+  for (var i = 30; i < m15.length; i++) {
+    var c = m15[i]; if (c.t < start) continue;
+    var closeT = c.t + 900000, hh = h1.filter(function (h) { return h.t + 3600000 <= closeT; });
+    if (hh.length < 25) continue;
+    var a = analyze(m15.slice(0, i + 1), hh);
+    if (a.call !== prev) { rows.push({ t: c.t, state: a.call, px: a.px, stop: a.call === "WAIT" ? null : a.cstop, target: a.call === "WAIT" ? null : a.ctarget }); prev = a.call; }
+  }
+  rows.forEach(function (r) { r.g = grade(r, m15); });
+  return rows;
+}
+// One prediction per 15m candle: the call made at the candle's open (from candles closed before it),
+// scored against that candle's move (close vs previous close). WAIT = no prediction.
+function perCandle(m15, h1) {
+  var out = [];
+  for (var i = 30; i < m15.length; i++) {
+    var c = m15[i], hh = h1.filter(function (h) { return h.t + 3600000 <= c.t; });
+    if (hh.length < 25 || m15[i - 1].t !== c.t - 900000) continue;
+    var a = analyze(m15.slice(Math.max(0, i - 60), i), hh.slice(-60));
+    var move = (c.c / m15[i - 1].c - 1) * 100;
+    out.push({ t: c.t, call: a.call, move: move, hit: a.call === "WAIT" ? null : (a.call === "UP" ? move > 0 : move < 0) });
+  }
+  return out;
+}
+function mergeCandles(store, fresh, keep) {
+  var m = {}; store.concat(fresh).forEach(function (c) { m[c.t] = c; });
+  return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return a.t - b.t; }).slice(-keep);
+}
+function fmt(x) { var d = x >= 1000 ? 2 : x >= 1 ? 3 : 5; return x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }); }
+function nextCheck(now) { return Math.floor(now / 900000) * 900000 + 900000 + 20000; }
+</script>
+
+<script>
+(function () {
+  var el = function (id) { return document.getElementById(id); };
+  var coinsEl = el("coins"), notice = el("notice"), logEl = el("log");
+  var soundOn = false, liveOn = true, mcp = null, busy = false, timer = null;
+  var latest = {}; var speed = 2000, backoff = 0, lastOk = 0, hourly = {}, LOGKEY = "sigboard.log.v1", log = [];
+  try { log = JSON.parse(localStorage.getItem(LOGKEY) || "[]"); } catch (e) { log = []; }
+  try { var sv = localStorage.getItem("sigboard.speed"); if (sv) { speed = +sv; el("speed").value = sv; } } catch (e) {}
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
+  COINS.forEach(function (c) {
+    var d = document.createElement("article"); d.className = "coin"; d.id = "coin-" + c.sym;
+    d.innerHTML = '<div class="top"><span class="sym">' + c.sym + '<span style="color:var(--muted);font-weight:500"> / USD</span></span><span class="px">—</span></div>' +
+      '<div class="meta"><span class="chip">loading candles…</span></div><svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden="true"></svg><div class="rows"></div>';
+    coinsEl.appendChild(d);
+  });
+
+  function show(msg) { notice.textContent = msg; notice.hidden = !msg; }
+
+  function spark(svg, a) {
+    var all = a.closes.concat(a.e9, a.e21), lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), n = a.closes.length;
+    var X = function (i) { return (i / (n - 1)) * 296 + 2; }, Y = function (v) { return 66 - ((v - lo) / (hi - lo || 1)) * 62; };
+    var path = function (arr) { return arr.map(function (v, i) { return (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1); }).join(" "); };
+    svg.innerHTML = '<path d="' + path(a.closes) + ' L298 70 L2 70 Z" fill="var(--spark)" opacity=".10"/>' +
+      '<path d="' + path(a.closes) + '" fill="none" stroke="var(--spark)" stroke-width="1.8" vector-effect="non-scaling-stroke"/>' +
+      '<path d="' + path(a.e21) + '" fill="none" stroke="var(--spark2)" stroke-width="1.2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>' +
+      '<circle cx="' + X(n - 1) + '" cy="' + Y(a.closes[n - 1]) + '" r="3" fill="var(--spark)"/>';
+  }
+
+  function render(sym, a, conf) {
+    var d = el("coin-" + sym);
+    d.querySelector(".px").textContent = "$" + fmt(a.px);
+    var meta = d.querySelector(".meta"); meta.innerHTML = "";
+    [["bias " + a.bias, a.bias === "BULLISH" ? "up" : a.bias === "BEARISH" ? "down" : ""], ["trend " + (a.trendUp ? "UP" : "DOWN"), a.trendUp ? "up" : "down"], ["24h " + (a.chg24 >= 0 ? "+" : "") + a.chg24.toFixed(2) + "%", a.chg24 >= 0 ? "up" : "down"],
+     ["RSI " + a.rsi.toFixed(1), ""], ["ATR " + a.atrPct.toFixed(2) + "%", ""]].forEach(function (m) {
+      var s = document.createElement("span"); s.className = "chip " + m[1]; s.textContent = m[0]; meta.appendChild(s); });
+    spark(d.querySelector("svg"), a);
+    var rows = d.querySelector(".rows"); rows.innerHTML = "";
+    a.signals.forEach(function (s, i) {
+      var c = conf.signals[i];
+      var r = document.createElement("div"); r.className = "row " + (s.state === "BUY" ? "buy" : s.state === "EXIT" ? "exit" : "");
+      r.innerHTML = '<span class="rname"></span><span class="pill live"></span><span class="rwhy"></span>';
+      r.children[0].textContent = s.name;
+      var cs = document.createElement("span"); cs.className = "conf"; cs.textContent = "last close: " + (c.state === "—" ? "WAIT" : c.state);
+      r.children[0].appendChild(cs);
+      r.children[1].textContent = (s.state === "—" ? "WAIT" : s.state) + " · live";
+      r.children[2].textContent = s.why + (s.state === "BUY" ? " · stop " + fmt(s.stop) + " · target " + fmt(s.target) : "");
+      rows.appendChild(r);
+    });
+  }
+
+  function renderErr(sym, msg) {
+    var d = el("coin-" + sym), rows = d.querySelector(".rows");
+    var p = rows.querySelector(".err") || document.createElement("p"); p.className = "err"; p.textContent = msg;
+    if (!p.parentNode) rows.prepend(p);
+  }
+  function clearErr(sym) { var p = el("coin-" + sym).querySelector(".err"); if (p) p.remove(); }
+
+  function renderLog() {
+    if (!log.length) return;
+    logEl.innerHTML = log.slice(0, 60).map(function (x) {
+      return "<tr><td>" + esc(new Date(x.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })) + "</td><td>" + esc(x.sym) +
+        "</td><td>" + esc(x.name) + "</td><td class='" + (x.state === "BUY" || x.state === "UP" ? "b" : x.state === "WAIT" ? "" : "e") + "'>" + esc(x.state === "WAIT" ? "DON'T ENTER" : x.state) + "</td><td>" + esc(fmt(x.px)) +
+        "</td><td>" + (x.stop ? esc(fmt(x.stop)) : "") + "</td><td>" + (x.target ? esc(fmt(x.target)) : "") + "</td><td class='" + (x.g && x.g.res === "WIN" ? "b" : x.g && x.g.res === "LOSS" ? "e" : "") + "'>" +
+        (x.g ? esc(x.g.res + (x.g.pnl != null ? " " + (x.g.pnl >= 0 ? "+" : "") + x.g.pnl.toFixed(2) + "%" : "") + (x.g.dir1h == null ? "" : x.g.dir1h ? " · 1h ✓" : " · 1h ✗")) : "") + "</td></tr>";
+    }).join("");
+  }
+
+  function beep() {
+    if (!soundOn) return;
+    try { var ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+      [0, 0.18].forEach(function (dt) { var o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880; g.gain.value = 0.08;
+        o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime + dt); o.stop(ctx.currentTime + dt + 0.12); }); } catch (e) {}
+  }
+
+  function msgFor(err) {
+    var c = err && err.code;
+    if (c === "all_failed") return "Couldn't reach Coinbase, Binance or Kraken from this browser. Check your internet connection or turn off an ad-blocker for this page; it keeps retrying.";
+    if (c === "server_unavailable" || c === "upstream_error" || c === "rate_limited") return "The price source is slow to answer — updating less often for a moment.";
+    return "Couldn't read candles (" + (c || (err && err.message) || "unknown error") + ").";
+  }
+  var FATAL = { server_not_connected: 1, selection_required: 1, needs_reauth: 1, not_in_manifest: 1, approval_required: 1, consent_required: 1, blocked_by_policy: 1, not_granted: 1, capability_disabled: 1 };
+
+  // Free public market data, straight from the browser. Tries Coinbase, then Binance, then Kraken.
+  var SOURCES = [
+    { name: "Coinbase", url: function (tf) { return "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=" + (tf === "1h" ? 3600 : 900); },
+      parse: function (j) { return j.map(function (d) { return { t: d[0] * 1000, l: +d[1], h: +d[2], o: +d[3], c: +d[4], v: +d[5] }; }); } },
+    { name: "Binance", url: function (tf) { return "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=" + tf + "&limit=300"; },
+      parse: function (j) { return j.map(function (d) { return { t: +d[0], o: +d[1], h: +d[2], l: +d[3], c: +d[4], v: +d[5] }; }); } },
+    { name: "Kraken", url: function (tf) { return "https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=" + (tf === "1h" ? 60 : 15); },
+      parse: function (j) { var k = Object.keys(j.result).filter(function (x) { return x !== "last"; })[0];
+        return j.result[k].map(function (d) { return { t: d[0] * 1000, o: +d[1], h: +d[2], l: +d[3], c: +d[4], v: +d[6] }; }); } }
+  ];
+  var srcIdx = 0;
+  function fetchFrom(src, tf) {
+    return fetch(src.url(tf), { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw { code: "http_" + r.status };
+      return r.json();
+    }).then(function (j) {
+      var out = src.parse(j).filter(function (c) { return isFinite(c.t) && isFinite(c.c); }).sort(function (a, b) { return a.t - b.t; });
+      if (out.length < 40) throw { code: "short" };
+      return out;
+    });
+  }
+  function get(inst, tf, tries) {
+    tries = tries || 0;
+    var src = SOURCES[srcIdx];
+    return fetchFrom(src, tf).then(function (d) { el("srcname").textContent = src.name; return d; }).catch(function (e) {
+      if (tries >= SOURCES.length - 1) throw { code: "all_failed", message: (e && e.code) || String(e) };
+      srcIdx = (srcIdx + 1) % SOURCES.length;
+      return get(inst, tf, tries + 1);
+    });
+  }
+  function getHourly(inst, now) {   // the 1-hour trend barely moves: refresh it once a minute
+    var h = hourly[inst];
+    if (h && now - h.at < 60000) return Promise.resolve(h.data);
+    return get(inst, "1h").then(function (d) { hourly[inst] = { at: now, data: d }; return d; });
+  }
+
+  function tick() {
+    if (!mcp || busy || !liveOn) return;
+    busy = true;
+    var now = Date.now(), newSignals = 0, errors = [];
+    Promise.all(COINS.map(function (c) {
+      return Promise.all([get(c.inst, "15m"), getHourly(c.inst, now)]).then(function (res) {
+        var all15 = res[0].filter(function (x) { return x.t <= now; }), m15 = closedOnly(res[0], 15, now), h1 = closedOnly(res[1], 60, now);
+        last15 = m15; lastH1 = h1;
+        var n15 = store15.length, nH = storeH1.length, lt = store15.length ? store15[store15.length - 1].t : 0;
+        store15 = mergeCandles(store15, m15, 600); storeH1 = mergeCandles(storeH1, h1, 300);
+        if (store15.length !== n15 || storeH1.length !== nH || store15[store15.length - 1].t !== lt) {
+          try { localStorage.setItem("sigboard.c15", JSON.stringify(store15)); localStorage.setItem("sigboard.c1h", JSON.stringify(storeH1)); } catch (e) {}
+          renderScore();
+        } else if (!el("pc").children.length) renderScore();
+        if (m15.length < 30 || h1.length < 25) throw { code: "short", message: "not enough candles returned" };
+        var conf = analyze(m15, h1), live = all15.length > m15.length ? analyze(all15, h1) : conf;
+        render(c.sym, live, conf); clearErr(c.sym); latest[c.sym] = { live: live, conf: conf }; renderCall(live, conf);
+        var ckey = c.sym + "call" + conf.candleT, prevCall = log.filter(function (x) { return x.name === "Call"; })[0];
+        if (!log.some(function (x) { return x.k === ckey; }) && (!prevCall || prevCall.state !== conf.call)) {
+          log.unshift({ k: ckey, t: conf.candleT, sym: c.sym, name: "Call", state: conf.call, px: conf.px,
+            stop: conf.call === "WAIT" ? null : conf.cstop, target: conf.call === "WAIT" ? null : conf.ctarget }); newSignals++; }
+        conf.signals.forEach(function (s) {
+          if (s.state === "—") return;
+          var key = c.sym + s.name + conf.candleT;
+          if (log.some(function (x) { return x.k === key; })) return;
+          log.unshift({ k: key, t: conf.candleT, sym: c.sym, name: s.name, state: s.state, px: conf.px, stop: s.stop, target: s.target });
+          newSignals++;
+        });
+      }).catch(function (e) { errors.push(e); renderErr(c.sym, msgFor(e)); });
+    })).then(function () {
+      summary(); gradeAll();
+      if (newSignals) { log = log.slice(0, 200); try { localStorage.setItem(LOGKEY, JSON.stringify(log)); } catch (e) {} renderLog(); beep(); }
+      var fatal = errors.filter(function (e) { return e && FATAL[e.code]; });
+      if (fatal.length) { setLive(false); show(msgFor(fatal[0])); }
+      else if (errors.length) { backoff = Math.min(30000, (backoff || speed) * 2); show(errors.length === COINS.length ? msgFor(errors[0]) : ""); }
+      else { backoff = 0; lastOk = Date.now(); show(""); }
+      busy = false; loop();
+    });
+  }
+  function renderCall(live, conf) {
+    var box = el("call"), w = { UP: "UP ▲", DOWN: "DOWN ▼", WAIT: "DON'T ENTER" };
+    box.className = "call " + (live.call === "UP" ? "up" : live.call === "DOWN" ? "down" : "wait");
+    el("callword").textContent = w[live.call];
+    el("callwhy").textContent = live.reason;
+    el("calllevels").textContent = live.call === "WAIT" ? "" :
+      (live.call === "UP" ? "Long" : "Short") + " near " + fmt(live.px) + " · stop " + fmt(live.cstop) + " · target " + fmt(live.ctarget) + (live.call === "DOWN" ? " · DOWN means short; if you can't short, stay out" : "");
+    el("callconf").textContent = "live · last 15m close said " + w[conf.call];
+  }
+  var store15 = [], storeH1 = [];
+  try { store15 = JSON.parse(localStorage.getItem("sigboard.c15") || "[]"); storeH1 = JSON.parse(localStorage.getItem("sigboard.c1h") || "[]"); } catch (e) {}
+  function renderScore() {
+    var rows = perCandle(store15, storeH1);
+    var calls = rows.filter(function (r) { return r.hit !== null; }), hits = calls.filter(function (r) { return r.hit; }).length;
+    var ups = calls.filter(function (r) { return r.call === "UP"; }), downs = calls.filter(function (r) { return r.call === "DOWN"; });
+    var acc = function (a) { return a.length ? Math.round(a.filter(function (r) { return r.hit; }).length / a.length * 100) + "%" : "—"; };
+    var green = rows.filter(function (r) { return r.move > 0; }).length;
+    el("prog").textContent = rows.length + " candles scored" + (rows.length < 100 ? " (goal 100)" : "");
+    var st = function (v, t) { return '<div class="stat"><b>' + v + '</b><span>' + t + '</span></div>'; };
+    el("score").innerHTML = rows.length ? st(calls.length ? Math.round(hits / calls.length * 100) + "%" : "—", "accuracy when it said UP or DOWN") +
+      st(hits + " / " + calls.length, "right / predictions") + st(acc(ups) + " · " + acc(downs), "UP · DOWN accuracy") +
+      st(rows.length - calls.length, "candles it said DON'T ENTER") + st(rows.length ? Math.round(green / rows.length * 100) + "%" : "—", "candles that closed up (coin-flip baseline)") +
+      "<p>Each row: the board's call at the candle's open, using only candles that had already closed, scored on that candle's move. Above about 55% over 100+ predictions would be interesting; around 50% is a coin flip. The last ~3 days of candles load on every visit, so everyone who opens this page sees the same scorecard.</p>"
+      : "<p>Loading candles…</p>";
+    el("pc").innerHTML = rows.slice().reverse().map(function (r) {
+      return "<tr><td>" + esc(new Date(r.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })) +
+        "</td><td class='" + (r.call === "UP" ? "b" : r.call === "DOWN" ? "e" : "") + "'>" + (r.call === "WAIT" ? "DON'T ENTER" : r.call) +
+        "</td><td class='" + (r.move > 0 ? "b" : "e") + "'>" + (r.move > 0 ? "▲ +" : "▼ ") + r.move.toFixed(2) + "%</td><td>" +
+        (r.hit === null ? "—" : r.hit ? "✓ right" : "✗ wrong") + "</td></tr>";
+    }).join("");
+  }
+  var last15 = [], lastH1 = [], trackStart;
+  try { trackStart = +localStorage.getItem("sigboard.trackStart"); } catch (e) {}
+  if (!trackStart) { trackStart = Math.floor(Date.now() / 900000) * 900000; try { localStorage.setItem("sigboard.trackStart", String(trackStart)); } catch (e) {} }
+  function gradeAll() {
+    if (!last15.length) return false;
+    var rows = replay(last15, lastH1, trackStart);
+    renderHist(rows); renderAcc(rows.filter(function (r) { return r.g; }));
+    return false;
+    var changed = false;
+    log.forEach(function (x) {
+      if (x.name !== "Call" || (x.g && x.g.res !== "OPEN")) return;
+      var g = grade(x, last15); if (!g) return;
+      if (!x.g || x.g.res !== g.res || x.g.n !== g.n) { x.g = g; changed = true; }
+    });
+    if (changed) { try { localStorage.setItem(LOGKEY, JSON.stringify(log.slice(0, 200))); } catch (e) {} renderLog(); }
+    renderAcc(); return changed;
+  }
+  function renderHist(rows) {
+    if (!rows.length) { el("hist").innerHTML = '<tr><td colspan="7" style="text-align:left;color:var(--muted)">No closed candles since tracking started yet.</td></tr>'; return; }
+    el("hist").innerHTML = rows.slice().reverse().map(function (r) {
+      var g = r.g, cls = r.state === "UP" ? "b" : r.state === "DOWN" ? "e" : "";
+      return "<tr><td>" + esc(new Date(r.t + 900000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })) + "</td><td class='" + cls + "'>" + (r.state === "WAIT" ? "DON'T ENTER" : r.state) +
+        "</td><td>" + esc(fmt(r.px)) + "</td><td>" + (r.stop ? esc(fmt(r.stop)) : "") + "</td><td>" + (r.target ? esc(fmt(r.target)) : "") +
+        "</td><td class='" + (g && g.res === "WIN" ? "b" : g && g.res === "LOSS" ? "e" : "") + "'>" + (g ? esc(g.res + (g.pnl != null ? " " + (g.pnl >= 0 ? "+" : "") + g.pnl.toFixed(2) + "%" : "")) : "") +
+        "</td><td>" + (g && g.dir1h != null ? (g.dir1h ? "right ✓" : "wrong ✗") : "") + "</td></tr>";
+    }).join("");
+  }
+  function renderAcc(calls) {
+    if (!calls.length) { el("acc").innerHTML = "<p>No UP/DOWN calls since tracking started at " + esc(new Date(trackStart).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })) + " yet. The board may be saying DON'T ENTER.</p>"; return; }
+    var done = calls.filter(function (x) { return x.g.res !== "OPEN"; }), w = done.filter(function (x) { return x.g.res === "WIN"; }).length,
+        l = done.filter(function (x) { return x.g.res === "LOSS"; }).length, ex = done.filter(function (x) { return x.g.res === "EXPIRED"; }).length,
+        d1 = calls.filter(function (x) { return x.g.dir1h != null; }), d1ok = d1.filter(function (x) { return x.g.dir1h; }).length,
+        pnl = done.reduce(function (s, x) { return s + (x.g.pnl || 0); }, 0), first = { t: trackStart };
+    var st = function (v, t) { return '<div class="stat"><b>' + v + '</b><span>' + t + '</span></div>'; };
+    el("acc").innerHTML = st(calls.length, "UP/DOWN calls") + st(w + " / " + l + (ex ? " / " + ex : ""), "wins / losses" + (ex ? " / expired" : "")) +
+      st(done.length ? Math.round(w / done.length * 100) + "%" : "—", "win rate (finished)") + st(d1.length ? Math.round(d1ok / d1.length * 100) + "%" : "—", "right direction after 1 h") +
+      st((pnl >= 0 ? "+" : "") + pnl.toFixed(2) + "%", "sum of finished calls (before fees)") + st(calls.length - done.length, "still open") +
+      "<p>Tracking since " + esc(new Date(first.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })) +
+      ". Rebuilt from the exchange's candles on every update, so it stays complete even if you close this tab (covers the last ~3 days). Entry = close of the signal candle; stop is checked before target if both are hit in one candle; calls expire after 4 hours.</p>";
+  }
+  function summary() {
+    var parts = [];
+    COINS.forEach(function (c) {
+      var x = latest[c.sym]; if (!x) return;
+      x.live.signals.forEach(function (s) { if (s.state !== "—") parts.push('<span class="' + (s.state === "BUY" ? "b" : "e") + '">' + s.state + "</span> " + c.sym + " · " + esc(s.name) + " (live)"); });
+      x.conf.signals.forEach(function (s) { if (s.state !== "—") parts.push('<span class="' + (s.state === "BUY" ? "b" : "e") + '">' + s.state + "</span> " + c.sym + " · " + esc(s.name) + " (confirmed at last close)"); });
+    });
+    var biases = COINS.filter(function (c) { return latest[c.sym]; }).map(function (c) { return c.sym + " " + latest[c.sym].live.bias.toLowerCase(); }).join(" · ");
+    el("nowtxt").innerHTML = (parts.length ? parts.join(" &nbsp;|&nbsp; ") : "none — no BUY or EXIT setup on BTC right now. Setups are rare (a few a day); the board keeps watching.") +
+      (biases ? '<br><span style="color:var(--muted);font-size:.88rem">Bias: ' + esc(biases) + "</span>" : "");
+  }
+  function loop() { clearTimeout(timer); if (liveOn) timer = setTimeout(tick, Math.max(speed, backoff)); }
+  function setLive(on) {
+    liveOn = on; var b = el("live"); b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "Live on" : "Live off";
+    if (on) { backoff = 0; tick(); } else clearTimeout(timer);
+  }
+
+  setInterval(function () {
+    var ms = Math.ceil(Date.now() / 900000) * 900000 - Date.now(), s = Math.max(0, Math.floor(ms / 1000));
+    el("countdown").textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+    el("lastcheck").textContent = lastOk ? Math.round((Date.now() - lastOk) / 1000) + " s ago" : "—";
+  }, 500);
+
+  el("live").addEventListener("click", function () {
+    setLive(!liveOn);
+  });
+  el("speed").addEventListener("change", function () { speed = +this.value; try { localStorage.setItem("sigboard.speed", this.value); } catch (e) {} loop(); });
+  el("sound").addEventListener("click", function () {
+    soundOn = !soundOn; this.setAttribute("aria-pressed", String(soundOn)); this.textContent = soundOn ? "Sound on" : "Sound off";
+    if (soundOn) beep();
+  });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && liveOn) { clearTimeout(timer); tick(); } });
+
+  renderLog();
+  el("restart").addEventListener("click", function () {
+    trackStart = Math.floor(Date.now() / 900000) * 900000; try { localStorage.setItem("sigboard.trackStart", String(trackStart)); } catch (e) {}
+    el("acc").innerHTML = "<p>Tracking restarted. The first call is graded once the current candle closes.</p>"; gradeAll();
+  });
+  mcp = true; show(""); tick();
+})();
+</script>
+
+</body>
+</html>
