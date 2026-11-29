@@ -120,7 +120,7 @@ td.b { color: var(--buy); font-weight: 700 } td.e { color: var(--exit); font-wei
     <h2>Fresh test: v1 vs v2 vs v3 <span class="prog" id="h2hprog"></span></h2>
     <div class="acc" id="h2h"><p>Loading candles…</p></div>
     <div class="logwrap tall"><table>
-      <thead><tr><th>15-min candle (your time)</th><th>v1 said</th><th>v2 said</th><th>v3 said</th><th>Next 15 min</th><th>Next 1 hour</th></tr></thead>
+      <thead><tr><th>15-min candle (your time)</th><th>v1 said</th><th>v2 said</th><th>v3 said</th><th>What BTC did</th></tr></thead>
       <tbody id="h2hrows"></tbody>
     </table></div>
   </section>
@@ -550,15 +550,14 @@ function nextCheck(now) { return Math.floor(now / 900000) * 900000 + 900000 + 20
       return v.length ? Math.round(ok / v.length * 100) + "%<small style='font-size:.7em;font-weight:400'> " + ok + "/" + v.length + "</small>" : "—"; };
     var st = function (v, t) { return '<div class="stat"><b>' + v + '</b><span>' + t + '</span></div>'; };
     el("h2hprog").textContent = rows.length + " fresh candles";
-    el("h2h").innerHTML = st(sc("v1", "m1"), "v1 · next 15 min") + st(sc("v1", "m4"), "v1 · next 1 hour") + st(sc("v2", "m1"), "v2 · next 15 min") + st(sc("v2", "m4"), "v2 · next 1 hour") + st(sc("v3", "m1"), "v3 · next 15 min") + st(sc("v3", "m4"), "v3 · next 1 hour") +
-      st(sc("v3f", "m1"), "v3 flipped · next 15 min") + st(sc("v3f", "m4"), "v3 flipped · next 1 hour") +
+    el("h2h").innerHTML = st(sc("v1", "m1"), "v1 · right") + st(sc("v2", "m1"), "v2 · right") + st(sc("v3", "m1"), "v3 · right") + st(sc("v3f", "m1"), "v3 flipped · right") +
       "<p>All versions are scored only on candles from Nov 29, 12:00 PM Central onward, after they were designed, so none has seen this data. v2 = v1 plus a chop filter (no call when price is within 0.5 ATR of the 21 EMA or RSI momentum is weak). v3 never says DON'T ENTER: it calls UP or DOWN on every candle by majority vote of the 1-hour trend, 9/21 EMA and RSI. v3 flipped always says the opposite of v3, to test whether short moves tend to reverse. Shows % right, then right/calls. Around 50% is a coin flip; 55%+ over 100+ calls would be meaningful.</p>";
     var cls = function (c) { return c === "UP" ? "b" : c === "DOWN" ? "e" : ""; }, nm = function (c) { return c === "WAIT" ? "DON'T ENTER" : c; };
     var mv = function (m) { return m == null ? "<td>pending</td>" : "<td class='" + (m > 0 ? "b" : "e") + "'>" + (m > 0 ? "▲ +" : "▼ ") + m.toFixed(2) + "%</td>"; };
     el("h2hrows").innerHTML = rows.length ? rows.slice().reverse().map(function (r) {
       return "<tr><td>" + esc(new Date(r.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })) + "</td><td class='" + cls(r.v1) + "'>" + nm(r.v1) +
-        "</td><td class='" + cls(r.v2) + "'>" + nm(r.v2) + "</td><td class='" + cls(r.v3) + "'>" + r.v3 + "</td>" + mv(r.m1) + mv(r.m4) + "</tr>";
-    }).join("") : '<tr><td colspan="6" style="text-align:left;color:var(--muted)">The first fresh candle (12:00 PM Central) appears here once it closes.</td></tr>';
+        "</td><td class='" + cls(r.v2) + "'>" + nm(r.v2) + "</td><td class='" + cls(r.v3) + "'>" + r.v3 + "</td>" + mv(r.m1) + "</tr>";
+    }).join("") : '<tr><td colspan="5" style="text-align:left;color:var(--muted)">The first fresh candle (12:00 PM Central) appears here once it closes.</td></tr>';
   }
   var last15 = [], lastH1 = [], trackStart;
   try { trackStart = +localStorage.getItem("sigboard.trackStart"); } catch (e) {}
