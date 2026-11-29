@@ -119,15 +119,16 @@ tr.now td { background: var(--idle-bg) }
   <section>
     <h2>How v4 works</h2>
     <div class="how">
-      <p><b>What it predicts.</b> Whether the next 15-minute candle closes above or below the last close. It always says UP or DOWN, with its estimated chance. The big call updates live as the current candle forms and is final when it closes.</p>
+      <p><b>What it predicts.</b> Whether BTC will be higher or lower at the end of the next 15-minute window, like Kalshi's "BTC up or down in 15 minutes" market. It always says UP or DOWN, with its estimated chance. The big call updates live as the current candle forms and is final when it closes.</p>
       <p><b>The model.</b> Logistic regression (a simple, honest machine-learning model) using 14 inputs: BTC's move over the last 15 min, 30 min, 1, 2 and 4 hours, RSI, the 9 vs 21 EMA, distance from the 21 EMA, the 1-hour trend and its slope, time of day, volume and the last candle's body.</p>
       <p><b>Training.</b> Retrained every day at 6 PM Central on the previous 30 days (about 2,900 candles). Each prediction only uses candles that had already closed, so the test can't peek at the future.</p>
       <p><b>How good is it?</b> Before going live, it was tested on three weeks it had never seen (Nov 8–29): right 52.0%, 54.2% and 51.3% of the time. A coin flip is 50%. Predicting single 15-minute candles is mostly noise, so ~52–54% is about as good as it gets with public price data.</p>
+      <p><b>Scored like Kalshi.</b> Kalshi compares the average price in the minute before a window closes with the average in the minute before it opened, using the CF Benchmarks index. That index isn't free, so the site estimates it from 1-minute prices on Coinbase, Kraken and Bitstamp (all in that index). It should agree with Kalshi on nearly every candle; moves under $10 are too close to call and aren't scored. ¹ marks a candle where 1-minute data was missing and the Coinbase 15-minute close was used.</p>
       <p><b>What it learned.</b> Mostly "fade the last move": after BTC rises over the last 15–60 minutes, the next candle leans DOWN, and after a drop it leans UP.</p>
     </div>
   </section>
 
-  <p class="foot">Data: <span id="srcname">Coinbase</span> public market data · BTC-USD · prices in USD · not financial advice.</p>
+  <p class="foot">Model data: <span id="srcname">Coinbase</span> 15-minute candles · scoring: Coinbase, Kraken and Bitstamp 1-minute prices · not affiliated with Kalshi · not financial advice.</p>
 </div>
 
 <script>
@@ -248,6 +249,51 @@ function fmt(x) { return x.toLocaleString("en-US", { minimumFractionDigits: 2, m
   }
   function closed(arr, len, now) { return arr.filter(function (c) { return c.t + len <= now; }); }
 
+  // ---------- Kalshi-style settlement data (1-minute candles from USD exchanges in the CF Benchmarks index) ----------
+  // Kalshi: a 15-min market compares the average price in the minute before it closes with the average in the minute before it opened.
+  // We estimate each minute's average as (open+high+low+close)/4 on Coinbase, Kraken and Bitstamp, and average the three moves.
+  var MIN = 60000, FLAT_USD = 10, K = { Coinbase: {}, Kraken: {}, Bitstamp: {} }, last1m = 0;
+  function typ(o, h, l, c) { return (o + h + l + c) / 4; }
+  var KSRC = {
+    Coinbase: { hist: function (s, e) { return "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60&start=" + new Date(s).toISOString() + "&end=" + new Date(e).toISOString(); },
+      latest: function () { return "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60"; },
+      parse: function (j) { return j.map(function (d) { return [d[0] * 1000, typ(+d[3], +d[2], +d[1], +d[4]), +d[4]]; }); } },
+    Bitstamp: { hist: function (s) { return "https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=60&limit=1000&start=" + Math.floor(s / 1000); },
+      latest: function () { return "https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=60&limit=30"; },
+      parse: function (j) { return j.data.ohlc.map(function (d) { return [+d.timestamp * 1000, typ(+d.open, +d.high, +d.low, +d.close), +d.close]; }); } },
+    Kraken: { latest: function () { return "https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1&since=" + Math.floor((Date.now() - 40 * MIN) / 1000); },
+      parse: function (j) { var r = j.result, k = Object.keys(r).filter(function (x) { return x !== "last"; })[0]; return r[k].map(function (d) { return [d[0] * 1000, typ(+d[1], +d[2], +d[3], +d[4]), +d[4]]; }); } }
+  };
+  var KLAST = { Coinbase: null, Kraken: null, Bitstamp: null };
+  function kput(name, rows) { rows.forEach(function (r) { if (isFinite(r[0]) && isFinite(r[1])) K[name][r[0]] = r[1]; }); var l = rows.slice().sort(function (a, b) { return a[0] - b[0]; }).pop(); if (l && (!KLAST[name] || l[0] >= KLAST[name][0])) KLAST[name] = [l[0], l[2]]; }
+  async function loadKalshiHistory() {
+    var from = TRACK_START - 2 * MIN, now = Date.now();
+    try { for (var s = from; s < now; s += 300 * MIN) { kput("Coinbase", KSRC.Coinbase.parse(await getJSON(KSRC.Coinbase.hist(s, Math.min(now, s + 299 * MIN))))); await sleep(120); } } catch (e) {}
+    try { for (var s2 = from; s2 < now; s2 += 1000 * MIN) { kput("Bitstamp", KSRC.Bitstamp.parse(await getJSON(KSRC.Bitstamp.hist(s2)))); await sleep(120); } } catch (e) {}
+    try { kput("Kraken", KSRC.Kraken.parse(await getJSON("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1"))); } catch (e) {}
+    last1m = Date.now();
+  }
+  async function refreshKalshi() {
+    var names = Object.keys(KSRC);
+    var res = await Promise.allSettled(names.map(function (n) { return getJSON(KSRC[n].latest()); }));
+    res.forEach(function (r, i) { if (r.status === "fulfilled") { try { kput(names[i], KSRC[names[i]].parse(r.value)); } catch (e) {} } });
+    last1m = Date.now();
+  }
+  // Kalshi-style result for the 15-min window starting at T: average move in dollars across exchanges that have both minutes
+  function settle(T) {
+    var a = T - MIN, b = T + M15 - MIN, d = [], s0 = [];
+    Object.keys(K).forEach(function (n) { var x = K[n][a], y = K[n][b]; if (x != null) s0.push(x); if (x != null && y != null) d.push(y - x); });
+    if (!d.length) return null;
+    return { usd: d.reduce(function (p, q) { return p + q; }, 0) / d.length, n: d.length, start: s0.reduce(function (p, q) { return p + q; }, 0) / s0.length };
+  }
+  function liveMove(T) {
+    var a = T - MIN, d = [], s0 = [];
+    Object.keys(K).forEach(function (n) { var x = K[n][a], l = KLAST[n]; if (x != null) s0.push(x); if (x != null && l && l[0] >= T - MIN) d.push(l[1] - x); });
+    if (!d.length) return null;
+    return { usd: d.reduce(function (p, q) { return p + q; }, 0) / d.length, start: s0.reduce(function (p, q) { return p + q; }, 0) / s0.length };
+  }
+  function usd(x) { return (x >= 0 ? "+$" : "−$") + Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: 0 }); }
+
   // ---------- model bookkeeping ----------
   function modelFor(P, day) { if (!(day in models)) models[day] = trainFor(P, day); return models[day]; }
 
@@ -291,36 +337,49 @@ function fmt(x) { return x.toLocaleString("en-US", { minimumFractionDigits: 2, m
   }
   var rowsCache = { key: "", rows: [] };
   function testRows(P) {
-    var key = P.m.length + ":" + P.m[P.m.length - 1].t;
-    if (rowsCache.key === key) return rowsCache.rows;
-    var rows = [];
-    for (var j = 120; j < P.m.length - 1; j++) {
-      var t = P.m[j + 1].t; if (t < TRACK_START || t - P.m[j].t !== M15) continue;
-      var M = modelFor(P, dayStartOf(t)), f = feat(P, j); if (!M || !f) continue;
-      var pr = predict(M, f), v4 = pr.p > 0.5 ? "UP" : "DOWN", mv = (P.C[j + 1] / P.C[j] - 1) * 100;
-      rows.push({ t: t, v4: v4, chance: Math.round((pr.p > 0.5 ? pr.p : 1 - pr.p) * 100), mv: mv, open: P.C[j], close: P.C[j + 1] });
+    var key = P.m.length + ":" + P.m[P.m.length - 1].t, now = Date.now();
+    if (rowsCache.key !== key) {
+      var base = [];
+      for (var j = 120; j < P.m.length - 1; j++) {
+        var t = P.m[j + 1].t; if (t < TRACK_START || t - P.m[j].t !== M15) continue;
+        var M = modelFor(P, dayStartOf(t)), f = feat(P, j); if (!M || !f) continue;
+        var pr = predict(M, f);
+        base.push({ t: t, v4: pr.p > 0.5 ? "UP" : "DOWN", chance: Math.round((pr.p > 0.5 ? pr.p : 1 - pr.p) * 100), open: P.C[j], close: P.C[j + 1] });
+      }
+      rowsCache = { key: key, rows: base };
     }
-    rowsCache = { key: key, rows: rows }; return rows;
+    // settle every render, Kalshi-style (1-minute data keeps arriving)
+    return rowsCache.rows.map(function (r) {
+      var k = settle(r.t), o = Object.assign({}, r);
+      if (k) { o.usd = k.usd; o.how = "kalshi"; o.n = k.n; }
+      else if (now - (r.t + M15) < 3 * MIN) { o.usd = null; o.how = "settling"; }
+      else { o.usd = r.close - r.open; o.how = "15m"; }
+      o.mv = o.usd == null ? 0 : o.usd / r.open * 100;
+      o.scored = o.usd != null && Math.abs(o.usd) >= FLAT_USD;
+      o.ok = o.scored && ((o.v4 === "UP") === (o.usd > 0));
+      return o;
+    });
   }
   function renderTest(P) {
     var rows = testRows(P), now = Date.now();
-    var sc = function (set) { var v = set.filter(function (r) { return r.mv !== 0; }), ok = v.filter(function (r) { return (r.v4 === "UP") === (r.mv > 0); }).length;
+    var sc = function (set) { var v = set.filter(function (r) { return r.scored; }), ok = v.filter(function (r) { return r.ok; }).length;
       return v.length ? (Math.round(ok / v.length * 1000) / 10) + "%<small> " + ok + "/" + v.length + "</small>" : "—"; };
     var live = rows.filter(function (r) { return r.t >= V4_START; }), today = rows.filter(function (r) { return new Date(r.t).toDateString() === new Date(now).toDateString(); });
+    var flat = rows.filter(function (r) { return r.usd != null && !r.scored; }).length;
     var st = function (v, t) { return '<div class="stat"><b>' + v + '</b><span>' + t + '</span></div>'; };
     el("prog").textContent = rows.length.toLocaleString() + " candles since " + new Date(TRACK_START).toLocaleDateString([], { month: "short", day: "numeric" });
-    el("score").innerHTML = st(sc(rows), "v4 right · all") + st(sc(today), "v4 right · today") + st(sc(live), "v4 right · live only") +
-      "<p>One row per 15-minute candle from Nov 29 onward: what v4 predicted before the candle started, and what BTC really did. LIVE rows were predicted in real time after v4 went live at " + hm(V4_START) + "; earlier rows replay the same model, which never saw those candles. Around 50% is a coin flip.</p>";
+    el("score").innerHTML = st(sc(rows), "v4 right · all") + st(sc(today), "v4 right · today") + st(sc(live), "v4 right · live only") + st(String(flat), "too close to call (not scored)") +
+      "<p>Scored the Kalshi way: the average BTC price in the last minute before the candle closes vs the average in the minute before it opened (Coinbase, Kraken and Bitstamp, exchanges in the CF Benchmarks index Kalshi settles on). Moves under $" + FLAT_USD + " are too close to call and aren't scored. LIVE rows were predicted in real time after v4 went live at " + hm(V4_START) + "; earlier rows replay the same model. Around 50% is a coin flip.</p>";
     el("rows").innerHTML = rows.length ? rows.slice().reverse().map(function (r) {
-      var right = r.mv === 0 ? "—" : ((r.v4 === "UP") === (r.mv > 0) ? "✓ right" : "✗ wrong");
+      var right = r.how === "settling" ? "settling…" : !r.scored ? "≈ too close" : r.ok ? "✓ right" : "✗ wrong";
+      var what = r.how === "settling" ? "settling…" : (!r.scored ? "≈ flat " : r.usd > 0 ? "▲ UP " : "▼ DOWN ") + usd(r.usd) + " (" + (r.mv >= 0 ? "+" : "") + r.mv.toFixed(2) + "%)" + (r.how === "15m" ? " ¹" : "");
       return "<tr><td>" + esc(new Date(r.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })) + (r.t >= V4_START ? " · <b>LIVE</b>" : " · replayed") +
-        "</td><td class='" + (r.v4 === "UP" ? "b" : "e") + "'>" + r.v4 + "</td><td>" + r.chance + "%</td><td class='" + (r.mv > 0 ? "b" : r.mv < 0 ? "e" : "") + "'>" +
-        (r.mv > 0 ? "▲ UP +" : r.mv < 0 ? "▼ DOWN " : "flat ") + r.mv.toFixed(2) + "%</td><td>" + right + "</td></tr>";
+        "</td><td class='" + (r.v4 === "UP" ? "b" : "e") + "'>" + r.v4 + "</td><td>" + r.chance + "%</td><td class='" + (!r.scored ? "" : r.usd > 0 ? "b" : "e") + "'>" + what + "</td><td>" + right + "</td></tr>";
     }).join("") : '<tr><td colspan="5">Waiting for the first candle.</td></tr>';
     var days = {}, order = [];
     rows.forEach(function (r) { var k = new Date(r.t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); if (!days[k]) { days[k] = []; order.push(k); } days[k].push(r); });
     el("days").innerHTML = order.slice().reverse().map(function (k) {
-      var set = days[k], v = set.filter(function (r) { return r.mv !== 0; }), ok = v.filter(function (r) { return (r.v4 === "UP") === (r.mv > 0); }).length;
+      var set = days[k], v = set.filter(function (r) { return r.scored; }), ok = v.filter(function (r) { return r.ok; }).length;
       var p = v.length ? Math.round(ok / v.length * 100) : null, day = (set[set.length - 1].close / set[0].open - 1) * 100;
       return "<tr><td>" + esc(k) + "</td><td>" + set.length + "</td><td class='" + (p == null ? "" : p >= 52 ? "b" : p <= 48 ? "e" : "") + "'>" + (p == null ? "—" : p + "% (" + ok + "/" + v.length + ")") +
         "</td><td class='" + (day >= 0 ? "b" : "e") + "'>" + (day >= 0 ? "+" : "") + day.toFixed(2) + "%</td></tr>";
@@ -329,10 +388,11 @@ function fmt(x) { return x.toLocaleString("en-US", { minimumFractionDigits: 2, m
   function renderNow(P, j, livePx) {
     var t = P.m[j].t + M15; if (t < TRACK_START) { el("nowrow").innerHTML = ""; return null; }
     var M = modelFor(P, dayStartOf(t)), f = feat(P, j); if (!M || !f) return null;
-    var pr = predict(M, f), v4 = pr.p > 0.5 ? "UP" : "DOWN", v3 = v3call(P, j), mv = livePx != null ? (livePx / P.C[j] - 1) * 100 : 0;
+    var pr = predict(M, f), v4 = pr.p > 0.5 ? "UP" : "DOWN", lm = liveMove(t), u = lm ? lm.usd : (livePx != null ? livePx - P.C[j] : 0);
+    var cls = Math.abs(u) < FLAT_USD ? "" : u > 0 ? "b" : "e";
     el("nowrow").innerHTML = "<tr class='now'><td><b>NOW</b> " + esc(hm(t)) + " candle · closes " + esc(hm(t + M15)) + "</td><td class='" + (v4 === "UP" ? "b" : "e") + "'>" + v4 + "</td><td>" +
-      Math.round((pr.p > 0.5 ? pr.p : 1 - pr.p) * 100) + "%</td><td class='" + (mv > 0 ? "b" : mv < 0 ? "e" : "") + "'>so far " +
-      (mv > 0 ? "▲ +" : mv < 0 ? "▼ " : "") + mv.toFixed(2) + "%</td><td>pending</td></tr>";
+      Math.round((pr.p > 0.5 ? pr.p : 1 - pr.p) * 100) + "%</td><td class='" + cls + "'>so far " + (u > 0 ? "▲ " : u < 0 ? "▼ " : "") + usd(u) +
+      (lm ? " vs start $" + fmt(lm.start) : "") + "</td><td>pending</td></tr>";
     return v4;
   }
   function beep() {
@@ -348,6 +408,7 @@ function fmt(x) { return x.toLocaleString("en-US", { minimumFractionDigits: 2, m
       var S = SOURCES[src], now = Date.now();
       var fresh = S.parse(await getJSON(S.url("15m")));
       hist15 = merge(hist15, fresh);
+      if (now - last1m > 8000) { try { await refreshKalshi(); } catch (e) {} }
       if (now - lastH1Fetch > 60000) { histH1 = merge(histH1, S.parse(await getJSON(S.url("1h")))); lastH1Fetch = now; }
       var m = closed(hist15, M15, now), h = closed(histH1, H1, now), forming = hist15.filter(function (c) { return c.t + M15 > now && c.t <= now; })[0];
       var P = prep(m, h), j = m.length - 1;
@@ -380,7 +441,7 @@ function fmt(x) { return x.toLocaleString("en-US", { minimumFractionDigits: 2, m
   el("sound").addEventListener("click", function () { soundOn = !soundOn; this.setAttribute("aria-pressed", String(soundOn)); this.textContent = soundOn ? "Sound on" : "Sound off"; if (soundOn) beep(); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && liveOn) { clearTimeout(timer); tick(); } });
 
-  loadHistory().then(tick).catch(function () { show("Couldn't load Bitcoin history from Coinbase or Binance. Check your connection or ad-blocker and reload the page."); });
+  loadHistory().then(function () { show("Loading 1-minute prices from Coinbase, Kraken and Bitstamp to score candles the Kalshi way…"); return loadKalshiHistory(); }).then(tick).catch(function () { show("Couldn't load Bitcoin history from Coinbase or Binance. Check your connection or ad-blocker and reload the page."); });
 })();
 </script>
 </body>
