@@ -121,6 +121,7 @@ td.b { color: var(--buy); font-weight: 700 } td.e { color: var(--exit); font-wei
     <div class="acc" id="h2h"><p>Loading candles…</p></div>
     <div class="logwrap tall"><table>
       <thead><tr><th>15-min candle (your time)</th><th>v1 said</th><th>v2 said</th><th>v3 said</th><th>What BTC did</th></tr></thead>
+      <tbody id="h2hnow"></tbody>
       <tbody id="h2hrows"></tbody>
     </table></div>
   </section>
@@ -489,6 +490,8 @@ function nextCheck(now) { return Math.floor(now / 900000) * 900000 + 900000 + 20
         var conf = analyze(m15, h1), live = all15.length > m15.length ? analyze(all15, h1) : conf;
         render(c.sym, live, conf); clearErr(c.sym); latest[c.sym] = { live: live, conf: conf };
         renderCall(analyzeV3(all15.length > m15.length ? all15 : m15, h1), analyzeV3(m15, h1), live);
+        if (all15.length > m15.length) renderNow(m15[m15.length - 1].t + 900000, conf.call, analyzeV2(m15, h1).call, analyzeV3(m15, h1).call,
+          (all15[all15.length - 1].c / m15[m15.length - 1].c - 1) * 100);
         var ckey = c.sym + "call" + conf.candleT, prevCall = log.filter(function (x) { return x.name === "Call"; })[0];
         if (!log.some(function (x) { return x.k === ckey; }) && (!prevCall || prevCall.state !== conf.call)) {
           log.unshift({ k: ckey, t: conf.candleT, sym: c.sym, name: "Call", state: conf.call, px: conf.px,
@@ -543,6 +546,14 @@ function nextCheck(now) { return Math.floor(now / 900000) * 900000 + 900000 + 20
     }).join("");
     renderH2H();
   }
+  function renderNow(t, v1, v2, v3, mv) {
+    if (t < V2_START) return;
+    var cls = function (c) { return c === "UP" ? "b" : c === "DOWN" ? "e" : ""; }, nm = function (c) { return c === "WAIT" ? "DON'T ENTER" : c; };
+    var hm = function (x) { return new Date(x).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
+    el("h2hnow").innerHTML = "<tr style='background:var(--idle-bg)'><td><b>NOW</b> " + esc(hm(t)) + " candle · closes " + esc(hm(t + 900000)) +
+      "</td><td class='" + cls(v1) + "'>" + nm(v1) + "</td><td class='" + cls(v2) + "'>" + nm(v2) + "</td><td class='" + cls(v3) + "'>" + v3 +
+      "</td><td class='" + (mv > 0 ? "b" : mv < 0 ? "e" : "") + "'>so far " + (mv > 0 ? "▲ +" : mv < 0 ? "▼ " : "") + mv.toFixed(2) + "%</td></tr>";
+  }
   function renderH2H() {
     var rows = headToHead(store15, storeH1, V2_START);
     var sc = function (key, mk) { var v = rows.filter(function (r) { return r[key] !== "WAIT" && r[mk] != null; });
@@ -551,7 +562,7 @@ function nextCheck(now) { return Math.floor(now / 900000) * 900000 + 900000 + 20
     var st = function (v, t) { return '<div class="stat"><b>' + v + '</b><span>' + t + '</span></div>'; };
     el("h2hprog").textContent = rows.length + " fresh candles";
     el("h2h").innerHTML = st(sc("v1", "m1"), "v1 · right") + st(sc("v2", "m1"), "v2 · right") + st(sc("v3", "m1"), "v3 · right") + st(sc("v3f", "m1"), "v3 flipped · right") +
-      "<p>All versions are scored only on candles from Nov 29, 12:00 PM Central onward, after they were designed, so none has seen this data. v2 = v1 plus a chop filter (no call when price is within 0.5 ATR of the 21 EMA or RSI momentum is weak). v3 never says DON'T ENTER: it calls UP or DOWN on every candle by majority vote of the 1-hour trend, 9/21 EMA and RSI. v3 flipped always says the opposite of v3, to test whether short moves tend to reverse. Shows % right, then right/calls. Around 50% is a coin flip; 55%+ over 100+ calls would be meaningful.</p>";
+      "<p>All versions are scored only on candles from Nov 29, 12:00 PM Central onward, after they were designed, so none has seen this data. v2 = v1 plus a chop filter (no call when price is within 0.5 ATR of the 21 EMA or RSI momentum is weak). v3 never says DON'T ENTER: it calls UP or DOWN on every candle by majority vote of the 1-hour trend, 9/21 EMA and RSI. v3 flipped always says the opposite of v3, to test whether short moves tend to reverse. Shows % right, then right/calls. The grey NOW row shows each version's prediction for the candle that's still forming (locked when it opened) and BTC's move so far. Around 50% is a coin flip; 55%+ over 100+ calls would be meaningful.</p>";
     var cls = function (c) { return c === "UP" ? "b" : c === "DOWN" ? "e" : ""; }, nm = function (c) { return c === "WAIT" ? "DON'T ENTER" : c; };
     var mv = function (m) { return m == null ? "<td>pending</td>" : "<td class='" + (m > 0 ? "b" : "e") + "'>" + (m > 0 ? "▲ +" : "▼ ") + m.toFixed(2) + "%</td>"; };
     el("h2hrows").innerHTML = rows.length ? rows.slice().reverse().map(function (r) {
