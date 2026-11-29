@@ -111,7 +111,7 @@ td.b { color: var(--buy); font-weight: 700 } td.e { color: var(--exit); font-wei
 
   <div id="notice" class="notice" hidden></div>
   <div id="call" class="call wait" aria-live="polite">
-    <div class="calltop"><span class="calllabel">BTC right now · v2 call</span><span class="callconf" id="callconf"></span></div>
+    <div class="calltop"><span class="calllabel">BTC next move · v3 (always UP or DOWN)</span><span class="callconf" id="callconf"></span></div>
     <div class="callword" id="callword">…</div>
     <div class="callwhy" id="callwhy">Reading the latest candles…</div>
     <div class="calllevels" id="calllevels"></div>
@@ -166,8 +166,8 @@ td.b { color: var(--buy); font-weight: 700 } td.e { color: var(--exit); font-wei
       <p><b>Bias.</b> Not a trade signal: BULLISH when at least two of trend UP, 9 EMA above 21 EMA and RSI above 50 agree, BEARISH when two point down, otherwise MIXED.</p>
       <p><b>Pullback.</b> In an uptrend (1-hour trend UP and 9 EMA above 21 EMA), BUY when a candle dips to the 21 EMA and closes green above it. EXIT when price closes more than ½ ATR below the 21 EMA. Fires more often than the others, so expect more false signals.</p>
       <p><b>Breakout.</b> BUY when a candle closes above the highest high of the previous 6 hours on 1.5× average volume.</p>
-      <p><b>v2 (the big call).</b> Same as v1, but it says DON'T ENTER when price is within 0.5 ATR of the 21 EMA or RSI is under 58 in the call's direction. A test on Nov 26–29 found those were the choppy spots where v1 was wrong most often.</p>
-      <p><b>v3 and v3 flipped.</b> Test versions that must call UP or DOWN on every candle. v3 follows the majority of three votes (1-hour trend, 9 EMA vs 21 EMA, RSI above or below 50); v3 flipped bets the opposite. On Nov 26–29, v3 was right only 44% of the time, so the fresh test checks whether betting against it really works.</p>
+      <p><b>v2.</b> Same as v1, but it says DON'T ENTER when price is within 0.5 ATR of the 21 EMA or RSI is under 58 in the call's direction. A test on Nov 26–29 found those were the choppy spots where v1 was wrong most often.</p>
+      <p><b>v3 and v3 flipped.</b> The big call at the top shows v3, live. Both must call UP or DOWN on every candle. v3 follows the majority of three votes (1-hour trend, 9 EMA vs 21 EMA, RSI above or below 50); v3 flipped bets the opposite. On Nov 26–29, v3 was right only 44% of the time, so the fresh test checks whether betting against it really works.</p>
       <p><b>v1 (original).</b> UP when the 1-hour trend is up, the 9 EMA is above the 21 EMA and RSI is between 50 and 75 without price stretched more than 2 ATR above the 21 EMA. DOWN is the mirror image. Anything else is DON'T ENTER, with the reason shown. It's recalculated live; changes on closed candles go in the log.</p>
       <p><b>Live vs confirmed.</b> The big pill is live: it's recalculated every few seconds on the candle that's still forming, so it can flip back before the close. "last close" is the confirmed signal from the last finished candle. Only confirmed signals go in the log and beep.</p>
       <p><b>Stop and target.</b> Stop = entry − 2 × ATR(14); target = entry + 2 × that distance.</p>
@@ -323,6 +323,17 @@ function analyzeV2(m15, h1) {
   }
   return a;
 }
+// v3 big call: always UP or DOWN by majority vote of 1-hour trend, 9 vs 21 EMA and RSI vs 50.
+function analyzeV3(m15, h1) {
+  var a = analyze(m15, h1), b = Object.assign({}, a), up = a.score > 0;
+  var C = m15.map(function (c) { return c.c; }), L = C.length - 1, e9 = ema(C, 9)[L], e21 = ema(C, 21)[L], at = atr(m15, 14)[L];
+  var n = (3 + Math.abs(a.score)) / 2;
+  b.call = up ? "UP" : "DOWN";
+  b.reason = "Votes: " + (a.trendUp ? "1-hour trend up" : "1-hour trend not up") + ", 9 EMA " + (e9 > e21 ? "above" : "below") + " 21 EMA, RSI " + a.rsi.toFixed(0) + (a.rsi > 50 ? " above" : " below") + " 50 → " +
+    n + " of 3 point " + b.call + (n === 3 ? " (strong)." : " (weak: the signals disagree).");
+  b.cstop = up ? a.px - 2 * at : a.px + 2 * at; b.ctarget = up ? a.px + 4 * at : a.px - 4 * at;
+  return b;
+}
 function headToHead(m15, h1, start) {
   var rows = [];
   for (var i = 30; i < m15.length; i++) {
@@ -477,7 +488,7 @@ function nextCheck(now) { return Math.floor(now / 900000) * 900000 + 900000 + 20
         if (m15.length < 30 || h1.length < 25) throw { code: "short", message: "not enough candles returned" };
         var conf = analyze(m15, h1), live = all15.length > m15.length ? analyze(all15, h1) : conf;
         render(c.sym, live, conf); clearErr(c.sym); latest[c.sym] = { live: live, conf: conf };
-        renderCall(analyzeV2(all15.length > m15.length ? all15 : m15, h1), analyzeV2(m15, h1), live);
+        renderCall(analyzeV3(all15.length > m15.length ? all15 : m15, h1), analyzeV3(m15, h1), live);
         var ckey = c.sym + "call" + conf.candleT, prevCall = log.filter(function (x) { return x.name === "Call"; })[0];
         if (!log.some(function (x) { return x.k === ckey; }) && (!prevCall || prevCall.state !== conf.call)) {
           log.unshift({ k: ckey, t: conf.candleT, sym: c.sym, name: "Call", state: conf.call, px: conf.px,
@@ -507,7 +518,7 @@ function nextCheck(now) { return Math.floor(now / 900000) * 900000 + 900000 + 20
     el("callwhy").textContent = live.reason;
     el("calllevels").textContent = live.call === "WAIT" ? "" :
       (live.call === "UP" ? "Long" : "Short") + " near " + fmt(live.px) + " · stop " + fmt(live.cstop) + " · target " + fmt(live.ctarget) + (live.call === "DOWN" ? " · DOWN means short; if you can't short, stay out" : "");
-    el("callconf").textContent = "live · last 15m close said " + w[conf.call] + " · v1 (original) says " + w[v1.call];
+    el("callconf").textContent = "live · last 15m close said " + w[conf.call] + " · can flip until the candle closes";
   }
   var store15 = [], storeH1 = [];
   try { store15 = JSON.parse(localStorage.getItem("sigboard.c15") || "[]"); storeH1 = JSON.parse(localStorage.getItem("sigboard.c1h") || "[]"); } catch (e) {}
